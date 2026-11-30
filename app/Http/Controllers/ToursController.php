@@ -2,188 +2,101 @@
 
 namespace App\Http\Controllers;
 
-use App\Enums\TourDifficulty;
-use App\Models\Tours;
+use App\Http\Requests\ListToursRequest;
+use App\Http\Requests\PaginationRequest;
 use App\Http\Requests\StoreToursRequest;
 use App\Http\Requests\UpdateToursRequest;
 use App\Http\Resources\ParticipantResource;
 use App\Http\Resources\TourResource;
-use Illuminate\Http\Request;
-use Illuminate\Validation\Rule;
-
-const DEFAULT_PER_PAGE = 15;
-const DEBUG = true;
-const USD_TO_HUF = 338.755509; # LAST UPDATED 2026-11-26, can be replaced with currency api
+use App\Models\Tours;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
+use Illuminate\Http\Response;
+use Illuminate\Support\Facades\DB;
 
 class ToursController extends Controller
 {
-    /**
-     * Display a listing of the resource.
-     */
-
-
-    public function index(Request $request)
+    public function index(ListToursRequest $request): AnonymousResourceCollection
     {
-        $validationRules = [
-            "search" => "string|max:100",
-            "difficulty" => ["string", Rule::in(TourDifficulty::cases()), "max:10"],
-            "from" => "date",
-            "max_price" => "integer|min:0",
-            "max_days" => "integer|min:1",
-            "available" => "bool",
-            "sort" => Rule::in([
-                "id",
-                "starts_on",
-                "days",
-                "price_per_person",
-                "-id",
-                "-starts_on",
-                "-days",
-                "-price_per_person"
-            ]),
-            "per_page" => "integer|min:1|max:100"
-        ];
+        $filters = $request->validated();
+        $query = Tours::withCount('participants');
 
-        $request->validate($validationRules);
-
-        $tourQuery = Tours::query();
-
-        foreach (array_keys($validationRules) as $key) {
-            if ($filter = $request->input($key)) {
-                switch ($key) {
-                    case 'search':
-                        $tourQuery->where('destination', 'like', "%{$filter}%");
-                        break;
-
-                    case 'difficulty':
-                        $tourQuery->where('difficulty', $filter);
-                        break;
-
-                    case 'from':
-                        $tourQuery->whereDate('starts_on', '>=', $filter);
-                        break;
-
-                    case 'max_price':
-                        $tourQuery->where('price_per_person', '<=', $filter);
-                        break;
-
-                    case 'max_days':
-                        $tourQuery->where('days', "<=", $filter);
-                        break;
-
-                    case 'available':
-                        if ($filter) {
-                            $tourQuery->where('free_places', '>', 0);
-                        }
-                        break;
-                }
-            }
+        if (isset($filters['search'])) {
+            $query->where('destination', 'like', '%'.$filters['search'].'%');
+        }
+        if (isset($filters['difficulty'])) {
+            $query->where('difficulty', $filters['difficulty']);
+        }
+        if (isset($filters['from'])) {
+            $query->whereDate('starts_on', '>=', $request->date('from')->toDateString());
+        }
+        if (isset($filters['max_price'])) {
+            $query->where('price_per_person', '<=', $filters['max_price']);
+        }
+        if (isset($filters['max_days'])) {
+            $query->where('days', '<=', $filters['max_days']);
+        }
+        if ($request->boolean('available')) {
+            $query->where('free_places', '>', 0);
         }
 
-        if ($sort = $request->input("sort")) {
-            $sort_by_direction = function (string $value) use ($tourQuery) {
-                $direction = "asc";
-                if (str_contains($value, "-")) {
-                    $direction = "desc";
-                    $value = substr($value, 1);
-                }
+        $sort = $filters['sort'] ?? 'starts_on';
+        $query->orderBy(ltrim($sort, '-'), str_starts_with($sort, '-') ? 'desc' : 'asc');
 
-                $tourQuery->orderBy($value, $direction);
-            };
-
-            $sort_by_direction($sort);
-        } else {
-            $tourQuery->orderBy("starts_on", "asc");
-        }
-
-        $tourQuery->withCount("participants");
-
-        $per_page = $request->input("per_page", DEFAULT_PER_PAGE);
         return TourResource::collection(
-            $tourQuery->paginate($per_page)
+            $query->orderBy('id')->paginate($request->integer('per_page', 15))->withQueryString()
         );
     }
 
-    /**
-     * Store a newly created resource in storage.
-     */
-    public function store(StoreToursRequest $request)
+    public function store(StoreToursRequest $request): TourResource
     {
-        $validated = $request->validated();
-
-        return TourResource::make(
-            Tours::create($validated)
-        );
+        return TourResource::make(Tours::create($request->validated()));
     }
 
-    /**
-     * Display the specified resource.
-     */
-    public function show(Tours $tour)
+    public function show(Tours $tour): TourResource
     {
-        $tour->load("participants");
-        $tour->loadCount("participants");
-        return TourResource::make($tour);
+        return TourResource::make($tour->load('participants')->loadCount('participants'));
     }
 
-    /**
-     * Update the specified resource in storage.
-     */
-    public function update(UpdateToursRequest $request, Tours $tour)
+    public function update(UpdateToursRequest $request, Tours $tour): TourResource
     {
         $tour->update($request->validated());
 
         return TourResource::make($tour->refresh());
     }
 
-    /**
-     * Remove the specified resource from storage.
-     */
-    public function destroy(int $id)
+    public function destroy(Tours $tour): Response|JsonResponse
     {
-        $tour = Tours::find($id);
+        return DB::transaction(function () use ($tour): Response|JsonResponse {
+            $tour = Tours::lockForUpdate()->findOrFail($tour->id);
 
-        if (!$tour) {
-            return response()->json([
-                "message" => "The requested resource was not found. (id: $id)"
-            ], 404);
-        }
+            if ($tour->participants()->exists()) {
+                return response()->json(['message' => 'Cannot delete a tour with active participants.'], 409);
+            }
 
-        if ($tour->participants()->count() > 0)
-            return response()->json([
-                "message" => "Cannot delete a tour with active participants"
-            ], 409);
+            $tour->delete();
 
-        $tour->delete();
-
-        return response()->noContent();
+            return response()->noContent();
+        });
     }
 
-    public function participants(Tours $tour, Request $request)
+    public function participants(Tours $tour, PaginationRequest $request): AnonymousResourceCollection
     {
-        $request->validate([
-            'per_page' => ['sometimes', 'integer', 'min:1', 'max:100'],
-        ]);
-
-        $per_page = $request->input("per_page", DEFAULT_PER_PAGE);
-
         return ParticipantResource::collection(
-            $tour->participants()
-                ->latest()
-                ->paginate($per_page)
-                ->withQueryString()
+            $tour->participants()->latest()->orderByDesc('id')
+                ->paginate($request->integer('per_page', 15))->withQueryString()
         );
     }
 
-    public function calculate_revenue(Tours $tour)
+    public function calculate_revenue(Tours $tour): JsonResponse
     {
-        $sum_headcount = $tour->participants()->sum("persons");
-        $calulated_revanue = round($tour->price_per_person * $sum_headcount, 0);
+        $headcount = $tour->participants()->sum('persons');
+        $revenue = $tour->price_per_person * $headcount;
 
         return response()->json([
-            "sum_headcount" => $sum_headcount,
-            "calulated_revanue_ft" => $calulated_revanue,
-            "calulated_revanue_dollar" => round($calulated_revanue / USD_TO_HUF, 0)
+            'sum_headcount' => $headcount,
+            'calulated_revanue_ft' => $revenue,
+            'calulated_revanue_dollar' => round($revenue / 338.755509),
         ]);
     }
 }

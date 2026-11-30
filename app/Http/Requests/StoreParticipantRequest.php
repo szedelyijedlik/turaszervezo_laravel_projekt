@@ -23,7 +23,7 @@ class StoreParticipantRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'tour_id' => 'required|exists:tours,id',
+            'tour_id' => 'bail|required|integer|exists:tours,id',
             'name' => 'required|string|max:100',
             'phone' => 'required|string|max:30',
             'persons' => 'integer|between:1,6',

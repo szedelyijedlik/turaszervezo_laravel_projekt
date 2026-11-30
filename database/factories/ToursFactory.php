@@ -55,7 +55,7 @@ class ToursFactory extends Factory
     {
 
         return [
-            "starts_on" => fake()->dateTimeBetween("+3 days", "+30 days")->format('Y-m-d'),
+            "starts_on" => today()->addDays(fake()->numberBetween(3, 60))->toDateString(),
             "description" => fake()->optional(0.7)->randomElement(ToursFactory::$mockDescriptions),
             "destination" => function() {
                 static $remaining = [];

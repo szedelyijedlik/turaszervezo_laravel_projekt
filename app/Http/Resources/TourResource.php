@@ -21,7 +21,7 @@ class TourResource extends JsonResource
             "description" => $this->description,
             "starts_on" => $this->starts_on->format("Y-m-d"),
             "days" => $this->days,
-            "ends_on" => $this->starts_on->addDays($this->days)->format("Y-m-d"),
+            "ends_on" => $this->starts_on->addDays($this->days - 1)->format("Y-m-d"),
             "difficulty" => $this->difficulty,
             "difficulty_level" => TourDifficulty::from($this->difficulty)->level(),
             "price_per_person" => $this->price_per_person,

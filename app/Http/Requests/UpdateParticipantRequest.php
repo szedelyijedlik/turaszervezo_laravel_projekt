@@ -23,8 +23,8 @@ class UpdateParticipantRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'name' => 'string|max:100',
-            'phone' => 'string|max:30',
+            'name' => 'sometimes|required|string|max:100',
+            'phone' => 'sometimes|required|string|max:30',
         ];
     }
 }
