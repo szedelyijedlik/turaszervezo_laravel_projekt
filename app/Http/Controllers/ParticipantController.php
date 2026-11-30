@@ -25,8 +25,9 @@ class ParticipantController extends Controller
     public function store(StoreParticipantRequest $request)
     {
         $validated = $request->validated();
+        $participant = Participant::create($validated);
 
-        return Participant::create($validated);
+        return ParticipantResource::make($participant);
     }
 
     /**
@@ -43,8 +44,6 @@ class ParticipantController extends Controller
     public function update(UpdateParticipantRequest $request, Participant $participant)
     {
         $participant->update($request->validated());
-
-        $participant->load('tour');
 
         return ParticipantResource::make($participant);
     }

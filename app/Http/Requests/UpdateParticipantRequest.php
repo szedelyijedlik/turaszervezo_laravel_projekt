@@ -23,7 +23,6 @@ class UpdateParticipantRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'tour_id' => 'exists:tours,id',
             'name' => 'string|max:100',
             'phone' => 'string|max:30',
         ];

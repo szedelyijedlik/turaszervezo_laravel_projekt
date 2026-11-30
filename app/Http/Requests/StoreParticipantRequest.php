@@ -26,7 +26,7 @@ class StoreParticipantRequest extends FormRequest
             'tour_id' => 'required|exists:tours,id',
             'name' => 'required|string|max:100',
             'phone' => 'required|string|max:30',
-            'persons' => 'required|integer|min:1',
+            'persons' => 'integer|between:1,6',
         ];
     }
 }

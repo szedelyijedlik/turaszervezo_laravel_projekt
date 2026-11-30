@@ -14,6 +14,15 @@ class ParticipantResource extends JsonResource
      */
     public function toArray(Request $request): array
     {
-        return parent::toArray($request);
+        return [
+            'id' => $this->id,
+            'tour_id' => $this->tour_id,
+            'destination' => $this->tour->destination,
+            'name' => $this->name,
+            'phone' => $this->phone,
+            'persons' => $this->persons,
+            'total_price' => $this->tour->price_per_person * $this->persons,
+            'registered_at' => $this->created_at->format('Y-m-d H:i'),
+        ];
     }
 }
